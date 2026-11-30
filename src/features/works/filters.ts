@@ -22,17 +22,21 @@ export const VIEW_LABELS: Record<ViewKey, string> = {
 
 export const DEFAULT_VIEW = 'all' satisfies ViewKey
 
-export const DEFAULT_SORT = 'added' satisfies SortKey
-type NonDefaultSort = Exclude<SortKey, typeof DEFAULT_SORT>
-const NON_DEFAULT_SORTS = SORT_KEYS.filter((k): k is NonDefaultSort => k !== DEFAULT_SORT)
+/**
+ * 表示方法ごとの既定の並び順。
+ * すべて: 追加の新しい順 / タグ別: シリーズを公開順に追えるよう公開年の古い順
+ */
+export function defaultSortFor(view: ViewKey | undefined): SortKey {
+  return view === 'tags' ? 'year-asc' : 'added'
+}
 
 /**
  * 一覧の表示方法・並び替えの条件。URL の検索パラメータに保持する。
- * 既定値 (すべて表示・追加の新しい順) の項目は undefined にして URL に出さない。
+ * 既定値 (すべて表示・その表示方法の既定の並び順) の項目は undefined にして URL に出さない。
  */
 export type WorkFilters = {
   view?: Exclude<ViewKey, typeof DEFAULT_VIEW>
-  sort?: NonDefaultSort
+  sort?: SortKey
 }
 
 function pick<T extends string>(value: unknown, values: readonly T[]): T | undefined {
@@ -41,17 +45,17 @@ function pick<T extends string>(value: unknown, values: readonly T[]): T | undef
 
 /** URL の検索パラメータを検証する。不正な値や廃止した項目 (q / status / type) は無視する */
 export function parseWorkFilters(search: Record<string, unknown>): WorkFilters {
-  return {
-    view: pick(search.view, ['tags'] as const),
-    sort: pick(search.sort, NON_DEFAULT_SORTS),
-  }
+  const view = pick(search.view, ['tags'] as const)
+  const sort = pick(search.sort, SORT_KEYS)
+  return { view, sort: sort === defaultSortFor(view) ? undefined : sort }
 }
 
 const titleCollator = new Intl.Collator('ja', { numeric: true, sensitivity: 'base' })
 
 function sortWorks(works: readonly Work[], sort: SortKey): Work[] {
-  // 同じ順位の作品は追加の新しい順にする
-  const base = sortNewestFirst(works)
+  // 同じ順位の作品は追加の新しい順にする。
+  // ただし公開年の古い順では、シリーズの流れに合わせて追加の古い順 (例: アイアンマン → インクレディブル・ハルク)
+  const base = sort === 'year-asc' ? [...works] : sortNewestFirst(works)
   const yearOf = (w: Work) => w.releaseYear
   switch (sort) {
     case 'added':
@@ -72,7 +76,7 @@ function sortWorks(works: readonly Work[], sort: SortKey): Work[] {
 }
 
 export function applyWorkFilters(works: readonly Work[], filters: WorkFilters): Work[] {
-  return sortWorks(works, filters.sort ?? DEFAULT_SORT)
+  return sortWorks(works, filters.sort ?? defaultSortFor(filters.view))
 }
 
 export type WorkGroup = {
